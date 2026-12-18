@@ -88,3 +88,11 @@ def test_repair_splits():
     out = repair_splits(df)
     assert out["Close"].pct_change().abs().max() < 0.05
     assert out["Close"].iloc[-1] == pytest.approx(10.7)
+
+
+def test_warns_when_benchmark_starts_late():
+    prov = SyntheticProvider()
+    frames = prepare_frames(prov.history_many(["A", "B"], "1d"), None)
+    bench = prov.history("IDX", "1d").iloc[1500:]  # 途中から始まる指数
+    res = run_backtest(frames, get_strategy("position"), BTConfig(), bench)
+    assert "warnings" in res.metrics

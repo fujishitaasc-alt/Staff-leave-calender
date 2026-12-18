@@ -105,6 +105,8 @@ def cmd_backtest(args, cfg, provider):
     res = run_backtest(frames, st, bt_config(args, cfg), bench)
     print(f"\n=== バックテスト: {st.label}（{st.horizon}） vs {bench_t} ===")
     print(f"期間: {res.equity.index[0]:%Y-%m-%d} 〜 {res.equity.index[-1]:%Y-%m-%d}")
+    if res.metrics.get("warnings"):
+        print(f"⚠ {res.metrics.pop('warnings')}")
     rows = pd.DataFrame({"戦略": pd.Series(res.metrics), "ベンチマーク": pd.Series(res.bench_metrics)})
     print(rows.to_string())
     print("\n年別リターン(%)")
@@ -122,6 +124,11 @@ def cmd_backtest(args, cfg, provider):
 def cmd_compare(args, cfg, provider):
     frames, bench, bench_t = _load_bt_data(args, cfg, provider)
     out = compare_strategies(frames, bench, bt_config(args, cfg))
+    if "warnings" in out:
+        w = out["warnings"].dropna()
+        if len(w):
+            print(f"⚠ {w.iloc[0]}")
+        out = out.drop(columns="warnings")
     cols = ["cagr_%", "excess_cagr_%", "sharpe", "sortino", "max_drawdown_%", "trades", "win_rate_%",
             "profit_factor", "expectancy_R", "avg_hold_days", "exposure_%"]
     print(out[[c for c in cols if c in out]].to_string())

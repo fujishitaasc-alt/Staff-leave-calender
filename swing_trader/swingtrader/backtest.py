@@ -160,6 +160,10 @@ def run_backtest(frames: dict[str, pd.DataFrame], strategy: Strategy, cfg: BTCon
         raise ValueError("バックテスト期間にデータがありません")
 
     market_ok = pd.Series(True, index=dates)
+    warnings: list[str] = []
+    if bench is not None and not bench.empty and bench.index[0] + pd.Timedelta(days=300) > dates[0]:
+        warnings.append(f"ベンチマークのデータが {bench.index[0]:%Y-%m-%d} 開始のため、それ以前は"
+                        "マーケットフィルターが効かず、指数との比較も期間がずれます（日本株の長期検証は ^N225 を使用）")
     if cfg.market_filter and bench is not None and not bench.empty:
         bclose = bench["Close"]
         ok = (bclose > ind.sma(bclose, 200)) | ind.sma(bclose, 200).isna()
@@ -285,6 +289,8 @@ def run_backtest(frames: dict[str, pd.DataFrame], strategy: Strategy, cfg: BTCon
             bench_m = perf_metrics(bseries)
     metrics = perf_metrics(equity)
     metrics.update(trade_metrics(trades_df))
+    if warnings:
+        metrics["warnings"] = " / ".join(warnings)
     metrics["exposure_%"] = round(_exposure(trades_df, equity.index) * 100, 1)
     if bseries is not None:
         metrics.update(_alpha_beta(equity, bseries))
