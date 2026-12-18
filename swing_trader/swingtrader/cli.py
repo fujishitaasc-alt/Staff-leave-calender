@@ -86,7 +86,7 @@ def cmd_analyze(args, cfg, provider):
 
 def cmd_screen(args, cfg, provider):
     tickers, names, bench = resolve_universe(args, cfg)
-    res = screen(tickers, provider, bench, args.strategies, cfg.get("holdings"), names)
+    res = screen(tickers, provider, bench, args.strategies or cfg.get("screen_strategies"), cfg.get("holdings"), names)
     print(format_screen(res))
     REPORTS.mkdir(exist_ok=True)
     out = REPORTS / f"screen_{args.list or 'custom'}_{datetime.now():%Y%m%d_%H%M}.csv"
@@ -132,7 +132,8 @@ def cmd_walkforward(args, cfg, provider):
     grids = {
         "short_swing": {"rsi2_th": [5, 10, 15], "target_r": [1.5, 2.0, 3.0]},
         "medium_swing": {"trail_atr": [2.5, 3.0, 4.0], "adx_th": [15, 20]},
-        "position": {"trail_atr": [3.0, 4.0, 5.0], "vol_th": [1.2, 1.5]},
+        "position": {"trail_atr": [4.0, 5.0, 6.0], "vol_th": [1.2, 1.5]},
+        "momentum": {"entry_pct": [0.7, 0.8], "exit_pct": [0.4, 0.5], "trail_atr": [5.0, 100.0]},
     }
     cfg_bt = bt_config(args, cfg)
     cfg_bt.start = None
@@ -201,7 +202,7 @@ def main(argv=None):
 
     p = sub.add_parser("backtest", help="バックテスト")
     universe(p); btopts(p)
-    p.add_argument("--strategy", default="medium_swing", choices=list(STRATEGIES))
+    p.add_argument("--strategy", default="momentum", choices=list(STRATEGIES))
     p.set_defaults(func=cmd_backtest)
 
     p = sub.add_parser("compare", help="全戦略のバックテスト比較")

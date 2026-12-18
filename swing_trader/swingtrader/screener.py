@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from .signals import score_frame
+from .backtest import add_cross_section
 from .strategies import STRATEGIES, build_frame, get_strategy, risk_flags
 
 
@@ -31,12 +32,13 @@ def screen(tickers: list[str], provider, bench_ticker: str | None = None,
         except Exception:
             bench = None
     data = provider.history_many(tickers, "1d")
+    frames = {t: build_frame(df, bench) for t, df in data.items() if df is not None and len(df) >= 260}
+    frames = add_cross_section(frames)  # 監視リスト内のモメンタム順位
     rows = []
     for t in tickers:
-        df = data.get(t)
-        if df is None or len(df) < 260:
+        if t not in frames:
             continue
-        d = build_frame(df, bench)
+        d = frames[t]
         tfr = score_frame(d, "1d")
         r = d.iloc[-1]
         base = {
@@ -44,6 +46,7 @@ def screen(tickers: list[str], provider, bench_ticker: str | None = None,
             "close": round(float(r["Close"]), 2), "chg_%": round(float(r["Close"] / d["Close"].iloc[-2] - 1) * 100, 2),
             "score": tfr.score, "rsi": round(float(r["rsi"]), 1), "adx": round(float(r["adx"]), 1),
             "vol_ratio": round(float(r["vol_ratio"]), 2), "rs63": round(float(r["rs63"]), 1) if np.isfinite(r["rs63"]) else np.nan,
+            "mom_pct": round(float(r["mom_pct"]) * 100) if np.isfinite(r.get("mom_pct", np.nan)) else np.nan,
             "weekly_up": bool(r.get("w_trend_up", False)), "holding": t in holdings,
         }
         buy, watch = [], []

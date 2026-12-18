@@ -125,7 +125,22 @@ def trade_metrics(trades: pd.DataFrame) -> dict:
 
 def prepare_frames(data: dict[str, pd.DataFrame], bench: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
     bc = bench["Close"] if bench is not None and not bench.empty else None
-    return {t: build_frame(df, bc) for t, df in data.items() if len(df) >= 260}
+    frames = {t: build_frame(df, bc) for t, df in data.items() if len(df) >= 260}
+    return add_cross_section(frames)
+
+
+def add_cross_section(frames: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """銘柄間の相対順位（モメンタムのパーセンタイル）を各フレームに付与。
+    各日付で、その日にデータがある銘柄の中での順位（0〜1）。先読みなし。"""
+    if not frames:
+        return frames
+    mom = pd.DataFrame({t: f["mom"] for t, f in frames.items()})
+    pct = mom.rank(axis=1, pct=True)
+    cnt = mom.notna().sum(axis=1)
+    pct = pct.where(cnt >= 5)  # 比較対象が少なすぎる日は無効
+    for t, f in frames.items():
+        f["mom_pct"] = pct[t].reindex(f.index)
+    return frames
 
 
 def run_backtest(frames: dict[str, pd.DataFrame], strategy: Strategy, cfg: BTConfig,

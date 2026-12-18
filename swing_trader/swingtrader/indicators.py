@@ -445,6 +445,10 @@ def add_all(df: pd.DataFrame, intraday: bool = False, bench: pd.Series | None = 
     out["cci"] = cci(out)
     out["roc12"] = roc(c, 12)
     out["roc63"] = roc(c, 63)
+    out["roc126"] = roc(c, 126)
+    out["roc252"] = roc(c, 252)
+    # 複合モメンタム（直近1ヶ月の短期反転を除く 3/6/12ヶ月）
+    out["mom"] = (roc(c.shift(21), 42) + roc(c.shift(21), 105) + roc(c.shift(21), 231)) / 3
     out["mom10"] = momentum(c, 10)
     out["trix"] = trix(c)
     out["uo"] = ultimate_osc(out)

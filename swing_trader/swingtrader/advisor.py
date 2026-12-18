@@ -65,11 +65,12 @@ def _timing_notes(tf: dict[str, TFResult], frames: dict[str, pd.DataFrame]) -> l
     return notes
 
 
-def position_size(capital: float, risk_pct: float, entry: float, stop: float, lot: int = 1) -> int:
+def position_size(capital: float, risk_pct: float, entry: float, stop: float, lot: int = 1,
+                  max_weight: float = 0.20) -> int:
     if entry <= stop:
         return 0
     n = capital * risk_pct / (entry - stop)
-    n = min(n, capital * 0.25 / entry)
+    n = min(n, capital * max_weight / entry)
     return int(n // lot * lot)
 
 
@@ -171,7 +172,7 @@ def format_report(a: Analysis) -> str:
         if s.status != "NONE":
             L.append(f"     エントリー目安 {s.entry:,.2f} / 損切り {s.stop:,.2f}（-{s.risk_pct:.1f}%）"
                      f" / 目標 {' / '.join(f'{x:,.2f}' for x in s.targets)}（1.5R/2R/3R）")
-            L.append(f"     推奨株数 {s.shares:,} 株（資産の1%リスク・1銘柄最大25%）")
+            L.append(f"     推奨株数 {s.shares:,} 株（許容損失・1銘柄の上限 20% から計算）")
         for n in s.notes:
             L.append(f"     ・{n}")
     if a.timing:

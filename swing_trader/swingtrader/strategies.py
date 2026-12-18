@@ -123,7 +123,7 @@ class MediumSwing(Strategy):
 class PositionTrend(Strategy):
     def __init__(self, **params):
         super().__init__("position", "ポジション（ブレイクアウト・トレンド追随）", "1〜6ヶ月", params,
-                         trail_atr=params.get("trail_atr", 4.0), max_hold=params.get("max_hold", 180),
+                         trail_atr=params.get("trail_atr", 5.0), max_hold=params.get("max_hold", 180),
                          breakeven_r=2.0, target_r=None)
 
     def template(self, d):
@@ -147,7 +147,36 @@ class PositionTrend(Strategy):
         return self._finish(d, entry, setup, exit_, stop)
 
 
-STRATEGIES = {"short_swing": ShortSwing, "medium_swing": MediumSwing, "position": PositionTrend}
+class Momentum(Strategy):
+    """銘柄間のモメンタム上位を保有し、順位が落ちたら入れ替える（ローテーション）。
+    監視リスト全体の順位（mom_pct）を使う。単独銘柄の分析では指数比の相対力で代用。"""
+
+    def __init__(self, **params):
+        super().__init__("momentum", "モメンタム・ローテーション（強い銘柄に乗り換え）", "1〜6ヶ月", params,
+                         trail_atr=params.get("trail_atr", 5.0), max_hold=None, breakeven_r=None, target_r=None)
+
+    def _pct(self, d):
+        if "mom_pct" in d and d["mom_pct"].notna().any():
+            return d["mom_pct"]
+        # 単独分析のフォールバック: 指数より強く、絶対モメンタムもプラスなら上位扱い
+        strong = (d["rs63"] > 0) & (d["mom"] > 0)
+        return strong.astype(float).where(d["mom"].notna())
+
+    def signals(self, d):
+        c, a = d["Close"], d["atr"]
+        pct = self._pct(d)
+        trend = (c > d["sma100"]) & (d["mom"] > 0) & ~d["w_trend_dn"].fillna(False).astype(bool)
+        entry = trend & (pct >= self.p("entry_pct", 0.8))
+        setup = trend & ~entry & (pct >= self.p("entry_pct", 0.8) - 0.15) & (pct > pct.shift(5))
+        exit_ = (pct < self.p("exit_pct", 0.5)) | (c < d["sma100"])
+        stop = pd.concat([c - self.p("stop_atr", 4.0) * a, c * 0.85], axis=1).max(axis=1)
+        out = self._finish(d, entry, setup, exit_, stop)
+        out["rank"] = pct.fillna(0) * 100 + d["mom"].fillna(0) / 1000
+        return out
+
+
+STRATEGIES = {"short_swing": ShortSwing, "medium_swing": MediumSwing, "position": PositionTrend,
+              "momentum": Momentum}
 
 
 def get_strategy(name: str, **params) -> Strategy:

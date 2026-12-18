@@ -3,7 +3,7 @@
 
 account:
   capital: 1000000        # 運用資金（円/ドル）
-  risk_per_trade: 0.01    # 1トレードで許容する損失 = 資金の1%
+  risk_per_trade: 0.02    # 1トレードで許容する損失 = 資金の2%（2016-2021 の検証で 1% は資金を遊ばせ過ぎ）
   lot_size: 1             # 売買単位（日本株を単元で買うなら 100）
 
 # 監視リスト。--list で名前を指定。benchmark はインデックス比較とマーケットフィルターに使用
@@ -59,9 +59,12 @@ watchlists:
 # 保有中の銘柄（下落兆候を優先表示）
 holdings: []
 
+# スクリーニングで使う戦略。short_swing は検証で優位性が出なかったため既定では外している
+screen_strategies: [momentum, position, medium_swing]
+
 backtest:
-  max_positions: 5
-  max_weight: 0.25
+  max_positions: 8
+  max_weight: 0.20
   commission: 0.0005
   slippage: 0.0005
   market_filter: true     # ベンチマークが200日線の下では新規買いしない
