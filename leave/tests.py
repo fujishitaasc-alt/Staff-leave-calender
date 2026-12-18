@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import OperationalError
 from django.urls import reverse
 from .models import Staff, Leave, LeaveType, Threshold
-from .services import overlaps
+from .services import overlaps, daily_total
 
 
 class LeaveTests(TestCase):
@@ -128,6 +128,29 @@ class LeaveTests(TestCase):
         b = self.record(start=time(10, 30), end=time(11, 30), save=False)
         self.assertEqual(max(x["count"] for x in overlaps([a, b], "PT", None)), 1)
 
+    def test_daily_total_counts_half_days_as_half(self):
+        carol = Staff.objects.create_user(username="carol", name="架空 りく", role="PT")
+        dave = Staff.objects.create_user(username="dave", name="架空 みち", role="PT")
+        rows = [
+            self.record(kind="FULL"),
+            self.record(staff=self.bob, kind="FULL"),
+            self.record(staff=carol, kind="AM"),
+        ]
+        total = daily_total(rows, "PT", 3)
+        self.assertEqual((total["label"], total["warn"]), ("2.5", False))
+        rows.append(self.record(staff=dave, kind="PM"))
+        total = daily_total(rows, "PT", 3)
+        self.assertEqual((total["label"], total["warn"]), ("3", True))
+
+    def test_daily_total_same_person_am_pm_is_one(self):
+        rows = [self.record(kind="AM"), self.record(kind="PM")]
+        self.assertEqual(daily_total(rows, "PT", None)["label"], "1")
+
+    def test_daily_total_ignores_time_leave_and_other_roles(self):
+        rows = [self.record(), self.record(staff=self.helper, kind="FULL")]
+        total = daily_total(rows, "PT", 1)
+        self.assertEqual((total["label"], total["warn"]), ("0", False))
+
     def test_threshold_unset_and_validation(self):
         a = self.record()
         self.assertFalse(any(x["warn"] for x in overlaps([a], "PT", None)))
@@ -245,8 +268,17 @@ class LeaveTests(TestCase):
     def test_warning_does_not_block(self):
         Threshold.objects.create(role="PT", count=1)
         self.client.force_login(self.alice)
-        self.assertEqual(self.client.post("/new/", self.payload()).status_code, 302)
-        self.assertContains(self.client.get("/?month=2026-11"), "注意")
+        response = self.client.post("/new/", self.payload(kind="FULL"), follow=True)
+        self.assertEqual(Leave.objects.count(), 1)
+        self.assertContains(response, "1人分になっています")
+        self.assertContains(self.client.get("/?month=2026-11"), "1人分・注意")
+
+    def test_no_save_warning_below_threshold(self):
+        Threshold.objects.create(role="PT", count=3)
+        self.client.force_login(self.alice)
+        response = self.client.post("/new/", self.payload(kind="FULL"), follow=True)
+        self.assertNotContains(response, "になっています")
+        self.assertContains(self.client.get("/?month=2026-11"), "1人分")
 
     def test_duplicate_rejected_at_http(self):
         self.record()
@@ -308,11 +340,12 @@ class LeaveTests(TestCase):
 
         call_command("init_leave", stdout=StringIO())
         t = Threshold.objects.get(role="PT")
-        self.assertIsNone(t.count)
-        t.count = 3
+        self.assertEqual(t.count, 3)
+        self.assertIsNone(Threshold.objects.get(role="ASSISTANT").count)
+        t.count = 4
         t.save()
         call_command("init_leave", stdout=StringIO())
-        self.assertEqual(Threshold.objects.get(role="PT").count, 3)
+        self.assertEqual(Threshold.objects.get(role="PT").count, 4)
 
     def test_japan_timezone(self):
         from django.utils import timezone
