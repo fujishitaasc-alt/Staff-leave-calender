@@ -8,7 +8,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponseForbidden
 from .models import Leave, Staff, Threshold, ROLES
 from .forms import LeaveForm
-from .services import overlaps
+from .services import overlaps, daily_total
 
 
 @login_required
@@ -39,7 +39,12 @@ def calendar_view(request):
         d = first.replace(day=day)
         rows = [r for r in records if r.date == d]
         groups = [
-            {"name": name, "slots": overlaps(rows, key, thresholds.get(key))}
+            {
+                "name": name,
+                # 時間帯ごとの人数は参考表示。注意は1日の合計（半休0.5人）で判定する。
+                "slots": overlaps(rows, key, None),
+                "total": daily_total(rows, key, thresholds.get(key)),
+            }
             for key, name in ROLES
             if not role or role == key
         ]
@@ -62,6 +67,20 @@ def calendar_view(request):
             "role": role,
         },
     )
+
+
+def warn_if_crowded(request, item):
+    role = item.staff.role
+    threshold = Threshold.objects.filter(role=role).values_list("count", flat=True).first()
+    rows = Leave.objects.filter(date=item.date).select_related("staff")
+    total = daily_total(rows, role, threshold)
+    if total["warn"]:
+        messages.warning(
+            request,
+            f"注意：{item.date.month}月{item.date.day}日は"
+            f"{item.staff.get_role_display()}の休みが{total['label']}人分になっています"
+            f"（目安 {threshold}人分）。登録はされています。",
+        )
 
 
 @login_required
@@ -93,6 +112,7 @@ def edit(request, pk=None):
             form.add_error(None, "保存できませんでした。少し待って再度お試しください。")
         if saved:
             messages.success(request, "保存しました。予定は全員に共有されています。")
+            warn_if_crowded(request, form.instance)
             return redirect("mine")
     return render(request, "form.html", {"form": form, "item": item})
 
