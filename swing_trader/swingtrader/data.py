@@ -27,6 +27,32 @@ CACHE_TTL = {"5m": 120, "15m": 300, "30m": 600, "1h": 900, "4h": 900, "1d": 3600
 OHLCV = ["Open", "High", "Low", "Close", "Volume"]
 
 
+def repair_splits(df: pd.DataFrame) -> pd.DataFrame:
+    """Yahoo の株式分割の調整漏れ（1日で 1/10・10倍などに飛ぶ）を補正する。
+    前日比が整数倍（2〜50倍、誤差8%以内）で動いた日より前の価格をその倍率で割る。
+    一時的な誤り（数日だけ 1/10 になって戻る）も前から順に処理すれば元に戻る。"""
+    if len(df) < 2:
+        return df
+    df = df.astype({c: float for c in ["Open", "High", "Low", "Close", "Volume"]})
+    cols = ["Open", "High", "Low", "Close"]
+    close = df["Close"].to_numpy(dtype=float, copy=True)
+    for i in range(1, len(df)):
+        prev, cur = close[i - 1], close[i]
+        if prev <= 0 or cur <= 0:
+            continue
+        r = prev / cur if cur < prev else cur / prev
+        if r < 1.9:
+            continue
+        k = round(r)
+        if k < 2 or k > 50 or abs(r / k - 1) > 0.08:
+            continue
+        f = k if cur < prev else 1 / k      # 前の期間を f で割る
+        df.iloc[:i, [df.columns.get_loc(c) for c in cols]] = df.iloc[:i][cols].to_numpy() / f
+        df.iloc[:i, df.columns.get_loc("Volume")] = df.iloc[:i]["Volume"].to_numpy() * f
+        close[:i] /= f
+    return df
+
+
 def _clean(df: pd.DataFrame, interval: str = "1d") -> pd.DataFrame:
     if df is None or df.empty:
         return pd.DataFrame(columns=OHLCV)
@@ -37,6 +63,7 @@ def _clean(df: pd.DataFrame, interval: str = "1d") -> pd.DataFrame:
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
     df = df[~df.index.duplicated(keep="last")].sort_index()
     df["Volume"] = df["Volume"].fillna(0)
+    df = repair_splits(df)
     if interval in ("1d", "1wk") and isinstance(df.index, pd.DatetimeIndex):
         # 日足・週足は取引所ローカルの日付（タイムゾーンなし）に揃える。日米混在でも日付で突き合わせできる
         if df.index.tz is not None:

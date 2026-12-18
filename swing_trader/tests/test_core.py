@@ -78,3 +78,13 @@ def test_backtest_accounting(name):
     for d in tA["entry_date"]:
         prev = frames["A"].index[frames["A"].index.get_loc(d) - 1]
         assert bool(sig.at[prev, "entry"])
+
+
+def test_repair_splits():
+    from swingtrader.data import repair_splits
+    idx = pd.date_range("2024-01-01", periods=8, freq="B")
+    c = np.array([100, 101, 10.2, 10.3, 104, 105, 10.6, 10.7])  # 一時的な誤り → 恒久的な分割漏れ
+    df = pd.DataFrame({"Open": c, "High": c, "Low": c, "Close": c, "Volume": 1000.0}, index=idx)
+    out = repair_splits(df)
+    assert out["Close"].pct_change().abs().max() < 0.05
+    assert out["Close"].iloc[-1] == pytest.approx(10.7)
